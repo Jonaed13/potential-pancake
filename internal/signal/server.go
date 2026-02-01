@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v2/middleware/limiter"
 	"github.com/rs/zerolog/log"
 )
 
@@ -48,6 +49,17 @@ func NewServer(host string, port int, handler *Handler) *Server {
 		ReadTimeout:           5 * time.Second,
 		WriteTimeout:          5 * time.Second,
 	})
+
+	// Add rate limiting (5 req/sec per IP)
+	app.Use(limiter.New(limiter.Config{
+		Max:        5,
+		Expiration: 1 * time.Second,
+		LimitReached: func(c *fiber.Ctx) error {
+			return c.Status(fiber.StatusTooManyRequests).JSON(fiber.Map{
+				"error": "rate limit exceeded",
+			})
+		},
+	}))
 
 	s := &Server{
 		app:     app,
