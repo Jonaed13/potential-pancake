@@ -106,7 +106,7 @@ var keys = KeyMap{
 	Search: key.NewBinding(key.WithKeys("/")),
 	Clear:  key.NewBinding(key.WithKeys("f9")),
 	Export: key.NewBinding(key.WithKeys("e")),
-	Theme:  key.NewBinding(key.WithKeys("t")),
+	Theme:  key.NewBinding(key.WithKeys("T")),
 	Health: key.NewBinding(key.WithKeys("5")),
 	Tab1:   key.NewBinding(key.WithKeys("1")),
 	Tab2:   key.NewBinding(key.WithKeys("2")),
@@ -1712,7 +1712,22 @@ func (m Model) renderNeonFooter(w int) string {
 	)
 	
 	// Controls
-	controls := "[TAB/←→]Focus [↑↓]Scroll [Q]uit "
+	kStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("#00ffff")) // Cyan
+	dStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("#ff00ff")) // Pink
+
+	makeKey := func(k, d string) string {
+		return kStyle.Render("["+k+"]") + dStyle.Render(d)
+	}
+
+	controls := strings.Join([]string{
+		makeKey("C", "fg"),
+		makeKey("P", "ause"),
+		makeKey("S", "ell"),
+		makeKey("T", "heme"),
+		makeKey("TAB", "Focus"),
+		makeKey("↑↓", "Scroll"),
+		makeKey("Q", "uit"),
+	}, " ") + " "
 	
 	// Spacer
 	spaceAvailable := w - lipgloss.Width(status) - lipgloss.Width(controls)
@@ -1722,7 +1737,7 @@ func (m Model) renderNeonFooter(w int) string {
 	bar := lipgloss.JoinHorizontal(lipgloss.Bottom,
 		lipgloss.NewStyle().Foreground(lipgloss.Color("#00ffff")).Render(status),
 		spacer,
-		lipgloss.NewStyle().Foreground(lipgloss.Color("#ff00ff")).Render(controls),
+		controls,
 	)
 	
 	return lipgloss.NewStyle().
