@@ -75,7 +75,12 @@ func main() {
 		Timestamp: time.Now().Unix(),
 		MsgID:     1,
 	}
-	signal.Mint = resolver.Resolve(signal.TokenName)
+	var errResolve error
+	signal.Mint, errResolve = resolver.Resolve(signal.TokenName)
+	if errResolve != nil {
+		fmt.Printf("❌ Failed to resolve token: %v\n", errResolve)
+		return
+	}
 
 	fmt.Println("🚀 EXECUTING BUY")
 	fmt.Printf("Token: %s → %s\n\n", signal.TokenName, signal.Mint[:20]+"...")
@@ -87,7 +92,7 @@ func main() {
 
 	fmt.Println("")
 	fmt.Printf("⚡ EXECUTION TIME: %dms\n", elapsed.Milliseconds())
-	
+
 	if err != nil {
 		fmt.Printf("❌ Error: %v\n", err)
 		return
