@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v2/middleware/limiter"
 	"github.com/rs/zerolog/log"
 )
 
@@ -70,7 +71,18 @@ func (s *Server) setupRoutes() {
 	})
 
 	// Signal endpoint
-	s.app.Post("/signal", s.handleSignal)
+	s.app.Post("/signal", limiter.New(limiter.Config{
+		Max:        5,
+		Expiration: 1 * time.Second,
+		KeyGenerator: func(c *fiber.Ctx) string {
+			return c.IP()
+		},
+		LimitReached: func(c *fiber.Ctx) error {
+			return c.Status(fiber.StatusTooManyRequests).JSON(fiber.Map{
+				"error": "too many requests",
+			})
+		},
+	}), s.handleSignal)
 }
 
 func (s *Server) handleSignal(c *fiber.Ctx) error {
