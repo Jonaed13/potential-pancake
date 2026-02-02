@@ -7,10 +7,16 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
 	"github.com/rs/zerolog/log"
+)
+
+const (
+	TokenProgramID     = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+	Token2022ProgramID = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
 )
 
 // RPCClient handles Solana RPC calls
@@ -404,6 +410,29 @@ func (c *RPCClient) GetTokenAccountsByOwner(ctx context.Context, owner, mint str
 		},
 	}
 
+	return c.parseTokenAccountsResponse(ctx, req)
+}
+
+// GetAllTokenAccounts fetches ALL standard token accounts for an owner (using TokenProgramID)
+func (c *RPCClient) GetAllTokenAccounts(ctx context.Context, owner string) ([]TokenAccountInfo, error) {
+	req := RPCRequest{
+		JSONRPC: "2.0",
+		ID:      1,
+		Method:  "getTokenAccountsByOwner",
+		Params: []interface{}{
+			owner,
+			map[string]string{"programId": TokenProgramID},
+			map[string]string{
+				"encoding": "jsonParsed",
+			},
+		},
+	}
+
+	return c.parseTokenAccountsResponse(ctx, req)
+}
+
+// parseTokenAccountsResponse handles the common response parsing logic
+func (c *RPCClient) parseTokenAccountsResponse(ctx context.Context, req RPCRequest) ([]TokenAccountInfo, error) {
 	var result struct {
 		Value []struct {
 			Pubkey  string `json:"pubkey"`
@@ -430,7 +459,11 @@ func (c *RPCClient) GetTokenAccountsByOwner(ctx context.Context, owner, mint str
 	accounts := make([]TokenAccountInfo, 0, len(result.Value))
 	for _, v := range result.Value {
 		var amount uint64
-		fmt.Sscanf(v.Account.Data.Parsed.Info.TokenAmount.Amount, "%d", &amount)
+		// Use ParseUint for better performance
+		if val, err := strconv.ParseUint(v.Account.Data.Parsed.Info.TokenAmount.Amount, 10, 64); err == nil {
+			amount = val
+		}
+
 		accounts = append(accounts, TokenAccountInfo{
 			Address:  v.Pubkey,
 			Mint:     v.Account.Data.Parsed.Info.Mint,
