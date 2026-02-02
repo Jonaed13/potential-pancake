@@ -825,6 +825,21 @@ func (e *ExecutorFast) monitorPositions(ctx context.Context) {
 
 	cfg := e.cfg.GetTrading()
 
+	// ⚡ Bolt Optimization: Batch fetch all token accounts to reduce RPC calls from N to 1
+	var balanceMap map[string]uint64
+	if !e.simMode && !cfg.SimulationMode {
+		accounts, err := e.rpc.GetAllTokenAccounts(ctx, e.wallet.Address())
+		if err == nil {
+			balanceMap = make(map[string]uint64, len(accounts))
+			for _, acc := range accounts {
+				balanceMap[acc.Mint] = acc.Amount
+			}
+			log.Debug().Int("count", len(accounts)).Msg("batched token accounts fetched")
+		} else {
+			log.Warn().Err(err).Msg("failed to batch fetch token accounts, falling back to individual calls")
+		}
+	}
+
 	// ⚡ Bolt Optimization: Parallelize position monitoring
 	// Use a semaphore to limit concurrency and avoid API rate limits
 	const maxConcurrentChecks = 5
@@ -859,7 +874,26 @@ func (e *ExecutorFast) monitorPositions(ctx context.Context) {
 			}
 
 			// Get current token balance
-			balance, err := e.getTokenBalance(ctx, pos.Mint)
+			// ⚡ Bolt: Check batch map first
+			var balance uint64
+			var err error
+
+			if balanceMap != nil {
+				// We have a batch map
+				if bal, ok := balanceMap[pos.Mint]; ok {
+					balance = bal
+				} else {
+					// Not in map: either 0 balance or non-standard token.
+					// Fallback to individual check to be safe (unless we trust GetAllTokenAccounts covers everything)
+					// Since GetAllTokenAccounts covers Standard Token Program, and most tokens are standard.
+					// If it's missing, it's likely 0. But let's verify with individual call ONLY if not found.
+					// This is still an optimization because most active positions will be found.
+					balance, err = e.getTokenBalance(ctx, pos.Mint)
+				}
+			} else {
+				// No batch map available (error or sim mode), use individual check
+				balance, err = e.getTokenBalance(ctx, pos.Mint)
+			}
 
 			// FIX: Handle 0 balance - mark position as lost/failed
 			if err != nil {
