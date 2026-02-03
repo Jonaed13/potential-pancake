@@ -7,24 +7,31 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
 	"github.com/rs/zerolog/log"
 )
 
+// Constants for Token Programs
+const (
+	TokenProgramID     = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+	Token2022ProgramID = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+)
+
 // RPCClient handles Solana RPC calls
 type RPCClient struct {
-	primaryURL   string
-	fallbackURL  string
-	apiKey       string
-	httpClient   *http.Client
-	
+	primaryURL  string
+	fallbackURL string
+	apiKey      string
+	httpClient  *http.Client
+
 	// Circuit breaker state
-	mu           sync.RWMutex
-	failures     int
-	lastFailure  time.Time
-	circuitOpen  bool
+	mu          sync.RWMutex
+	failures    int
+	lastFailure time.Time
+	circuitOpen bool
 }
 
 // RPCRequest is the JSON-RPC 2.0 request format
@@ -132,10 +139,10 @@ func (c *RPCClient) SendTransaction(ctx context.Context, signedTx string, skipPr
 		Params: []interface{}{
 			signedTx,
 			map[string]interface{}{
-				"encoding":       "base64",
-				"skipPreflight":  skipPreflight,
+				"encoding":            "base64",
+				"skipPreflight":       skipPreflight,
 				"preflightCommitment": "processed",
-				"maxRetries":     3,
+				"maxRetries":          3,
 			},
 		},
 	}
@@ -290,10 +297,10 @@ func (c *RPCClient) LatencyMs() int64 {
 
 // SignatureStatus represents the status of a transaction signature
 type SignatureStatus struct {
-	Slot               uint64  `json:"slot"`
-	Confirmations      *uint64 `json:"confirmations"` // nil = finalized
-	Err                interface{} `json:"err"`       // nil = success, object = error details
-	ConfirmationStatus string  `json:"confirmationStatus"` // "processed", "confirmed", "finalized"
+	Slot               uint64      `json:"slot"`
+	Confirmations      *uint64     `json:"confirmations"` // nil = finalized
+	Err                interface{} `json:"err"`           // nil = success, object = error details
+	ConfirmationStatus string      `json:"confirmationStatus"` // "processed", "confirmed", "finalized"
 }
 
 // GetSignatureStatuses checks the status of transaction signatures
@@ -363,7 +370,7 @@ func (c *RPCClient) CheckTransaction(ctx context.Context, signature string) (*Tx
 // TxCheckResult is a human-readable transaction check result
 type TxCheckResult struct {
 	Signature          string
-	Status             string      // "SUCCESS", "FAILED", "NOT_FOUND", "PENDING"
+	Status             string // "SUCCESS", "FAILED", "NOT_FOUND", "PENDING"
 	Message            string
 	Slot               uint64
 	Confirmations      uint64
@@ -389,6 +396,48 @@ type TokenAccountInfo struct {
 	Decimals uint8
 }
 
+// shared response struct for token accounts parsing
+type tokenAccountsResult struct {
+	Value []struct {
+		Pubkey  string `json:"pubkey"`
+		Account struct {
+			Data struct {
+				Parsed struct {
+					Info struct {
+						Mint        string `json:"mint"`
+						TokenAmount struct {
+							Amount   string `json:"amount"`
+							Decimals uint8  `json:"decimals"`
+						} `json:"tokenAmount"`
+					} `json:"info"`
+				} `json:"parsed"`
+			} `json:"data"`
+		} `json:"account"`
+	} `json:"value"`
+}
+
+// parseTokenAccountsResponse processes the raw JSON response into strongly-typed structs
+func (c *RPCClient) parseTokenAccountsResponse(result *tokenAccountsResult) ([]TokenAccountInfo, error) {
+	accounts := make([]TokenAccountInfo, 0, len(result.Value))
+	for _, v := range result.Value {
+		amountStr := v.Account.Data.Parsed.Info.TokenAmount.Amount
+		amount, err := strconv.ParseUint(amountStr, 10, 64)
+		if err != nil {
+			// If parsing fails, just default to 0 to avoid crashing, but log it if needed
+			// For now, we follow the pattern of the existing code which likely assumed valid data
+			amount = 0
+		}
+
+		accounts = append(accounts, TokenAccountInfo{
+			Address:  v.Pubkey,
+			Mint:     v.Account.Data.Parsed.Info.Mint,
+			Amount:   amount,
+			Decimals: v.Account.Data.Parsed.Info.TokenAmount.Decimals,
+		})
+	}
+	return accounts, nil
+}
+
 // GetTokenAccountsByOwner fetches all token accounts for an owner and mint
 func (c *RPCClient) GetTokenAccountsByOwner(ctx context.Context, owner, mint string) ([]TokenAccountInfo, error) {
 	req := RPCRequest{
@@ -404,40 +453,34 @@ func (c *RPCClient) GetTokenAccountsByOwner(ctx context.Context, owner, mint str
 		},
 	}
 
-	var result struct {
-		Value []struct {
-			Pubkey  string `json:"pubkey"`
-			Account struct {
-				Data struct {
-					Parsed struct {
-						Info struct {
-							Mint        string `json:"mint"`
-							TokenAmount struct {
-								Amount   string `json:"amount"`
-								Decimals uint8  `json:"decimals"`
-							} `json:"tokenAmount"`
-						} `json:"info"`
-					} `json:"parsed"`
-				} `json:"data"`
-			} `json:"account"`
-		} `json:"value"`
-	}
-
+	var result tokenAccountsResult
 	if err := c.call(ctx, req, &result); err != nil {
 		return nil, err
 	}
 
-	accounts := make([]TokenAccountInfo, 0, len(result.Value))
-	for _, v := range result.Value {
-		var amount uint64
-		fmt.Sscanf(v.Account.Data.Parsed.Info.TokenAmount.Amount, "%d", &amount)
-		accounts = append(accounts, TokenAccountInfo{
-			Address:  v.Pubkey,
-			Mint:     v.Account.Data.Parsed.Info.Mint,
-			Amount:   amount,
-			Decimals: v.Account.Data.Parsed.Info.TokenAmount.Decimals,
-		})
+	return c.parseTokenAccountsResponse(&result)
+}
+
+// GetAllTokenAccounts fetches ALL token accounts for an owner (Standard Token Program)
+// This is an optimized method to fetch everything in one batch instead of N requests.
+func (c *RPCClient) GetAllTokenAccounts(ctx context.Context, owner string) ([]TokenAccountInfo, error) {
+	req := RPCRequest{
+		JSONRPC: "2.0",
+		ID:      1,
+		Method:  "getTokenAccountsByOwner",
+		Params: []interface{}{
+			owner,
+			map[string]string{"programId": TokenProgramID},
+			map[string]string{
+				"encoding": "jsonParsed",
+			},
+		},
 	}
 
-	return accounts, nil
+	var result tokenAccountsResult
+	if err := c.call(ctx, req, &result); err != nil {
+		return nil, err
+	}
+
+	return c.parseTokenAccountsResponse(&result)
 }
