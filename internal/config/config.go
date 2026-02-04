@@ -1,7 +1,9 @@
 package config
 
 import (
+	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -30,9 +32,10 @@ type WalletConfig struct {
 }
 
 type RPCConfig struct {
-	ShyftURL      string `mapstructure:"shyft_url"`
-	ShyftAPIKeyEnv string `mapstructure:"shyft_api_key_env"`
-	FallbackURL   string `mapstructure:"fallback_url"`
+	ShyftURL          string `mapstructure:"shyft_url"`
+	ShyftAPIKeyEnv     string `mapstructure:"shyft_api_key_env"`
+	FallbackURL       string `mapstructure:"fallback_url"`
+	FallbackAPIKeyEnv string `mapstructure:"fallback_api_key_env"`
 }
 
 type TradingConfig struct {
@@ -113,6 +116,7 @@ func NewManager(configPath string) (*Manager, error) {
 	v.SetDefault("jupiter.slippage_bps", 500) // 5%
 	v.SetDefault("jupiter.timeout_seconds", 10)
 	v.SetDefault("rpc.shyft_api_key_env", "SHYFT_API_KEY")
+	v.SetDefault("rpc.fallback_api_key_env", "HELIUS_API_KEY")
 	v.SetDefault("rpc.fallback_url", "https://api.mainnet-beta.solana.com")
 	v.SetDefault("storage.sqlite_path", "./data/bot.db")
 	v.SetDefault("storage.signals_buffer_size", 100)
@@ -225,6 +229,83 @@ func (m *Manager) GetShyftAPIKey() string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return os.Getenv(m.config.RPC.ShyftAPIKeyEnv)
+}
+
+// GetFallbackAPIKey loads Fallback API key from environment
+func (m *Manager) GetFallbackAPIKey() string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return os.Getenv(m.config.RPC.FallbackAPIKeyEnv)
+}
+
+// GetShyftRPCURL returns the Shyft RPC URL with API key injected
+func (m *Manager) GetShyftRPCURL() string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	url := m.config.RPC.ShyftURL
+	if url == "" {
+		return ""
+	}
+
+	apiKey := os.Getenv(m.config.RPC.ShyftAPIKeyEnv)
+
+	if apiKey == "" {
+		return url
+	}
+
+	separator := "?"
+	if strings.Contains(url, "?") {
+		separator = "&"
+	}
+	return fmt.Sprintf("%s%sapi_key=%s", url, separator, apiKey)
+}
+
+// GetFallbackRPCURL returns the Fallback RPC URL with API key injected
+func (m *Manager) GetFallbackRPCURL() string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	url := m.config.RPC.FallbackURL
+	if url == "" {
+		return ""
+	}
+
+	apiKey := os.Getenv(m.config.RPC.FallbackAPIKeyEnv)
+
+	if apiKey == "" {
+		return url
+	}
+
+	separator := "?"
+	if strings.Contains(url, "?") {
+		separator = "&"
+	}
+	// Helius uses api-key (hyphen)
+	return fmt.Sprintf("%s%sapi-key=%s", url, separator, apiKey)
+}
+
+// GetShyftWSURL returns the Shyft WebSocket URL with API key injected
+func (m *Manager) GetShyftWSURL() string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	url := m.config.WebSocket.ShyftURL
+	if url == "" {
+		return ""
+	}
+
+	apiKey := os.Getenv(m.config.RPC.ShyftAPIKeyEnv) // Reuse Shyft API key
+
+	if apiKey == "" {
+		return url
+	}
+
+	separator := "?"
+	if strings.Contains(url, "?") {
+		separator = "&"
+	}
+	return fmt.Sprintf("%s%sapi_key=%s", url, separator, apiKey)
 }
 
 // GetBlockhashRefresh returns blockhash refresh interval as duration
