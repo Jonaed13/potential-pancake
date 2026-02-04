@@ -7,10 +7,18 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
 	"github.com/rs/zerolog/log"
+)
+
+const (
+	// TokenProgramID is the standard SPL Token Program ID
+	TokenProgramID = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+	// Token2022ProgramID is the Token-2022 Program ID
+	Token2022ProgramID = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
 )
 
 // RPCClient handles Solana RPC calls
@@ -430,7 +438,62 @@ func (c *RPCClient) GetTokenAccountsByOwner(ctx context.Context, owner, mint str
 	accounts := make([]TokenAccountInfo, 0, len(result.Value))
 	for _, v := range result.Value {
 		var amount uint64
-		fmt.Sscanf(v.Account.Data.Parsed.Info.TokenAmount.Amount, "%d", &amount)
+		// Fast path parsing
+		amount, _ = strconv.ParseUint(v.Account.Data.Parsed.Info.TokenAmount.Amount, 10, 64)
+		accounts = append(accounts, TokenAccountInfo{
+			Address:  v.Pubkey,
+			Mint:     v.Account.Data.Parsed.Info.Mint,
+			Amount:   amount,
+			Decimals: v.Account.Data.Parsed.Info.TokenAmount.Decimals,
+		})
+	}
+
+	return accounts, nil
+}
+
+// GetAllTokenAccounts fetches ALL token accounts for an owner (Standard Token Program)
+func (c *RPCClient) GetAllTokenAccounts(ctx context.Context, owner string) ([]TokenAccountInfo, error) {
+	req := RPCRequest{
+		JSONRPC: "2.0",
+		ID:      1,
+		Method:  "getTokenAccountsByOwner",
+		Params: []interface{}{
+			owner,
+			map[string]string{"programId": TokenProgramID},
+			map[string]string{
+				"encoding": "jsonParsed",
+			},
+		},
+	}
+
+	var result struct {
+		Value []struct {
+			Pubkey  string `json:"pubkey"`
+			Account struct {
+				Data struct {
+					Parsed struct {
+						Info struct {
+							Mint        string `json:"mint"`
+							TokenAmount struct {
+								Amount   string `json:"amount"`
+								Decimals uint8  `json:"decimals"`
+							} `json:"tokenAmount"`
+						} `json:"info"`
+					} `json:"parsed"`
+				} `json:"data"`
+			} `json:"account"`
+		} `json:"value"`
+	}
+
+	if err := c.call(ctx, req, &result); err != nil {
+		return nil, err
+	}
+
+	accounts := make([]TokenAccountInfo, 0, len(result.Value))
+	for _, v := range result.Value {
+		// Fast parsing with strconv (faster than fmt.Sscanf)
+		amount, _ := strconv.ParseUint(v.Account.Data.Parsed.Info.TokenAmount.Amount, 10, 64)
+
 		accounts = append(accounts, TokenAccountInfo{
 			Address:  v.Pubkey,
 			Mint:     v.Account.Data.Parsed.Info.Mint,
