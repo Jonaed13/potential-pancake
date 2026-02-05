@@ -39,10 +39,11 @@ type Server struct {
 	handler *Handler
 	host    string
 	port    int
+	authKey string
 }
 
 // NewServer creates a new signal server
-func NewServer(host string, port int, handler *Handler) *Server {
+func NewServer(host string, port int, handler *Handler, authKey string) *Server {
 	app := fiber.New(fiber.Config{
 		DisableStartupMessage: true,
 		ReadTimeout:           5 * time.Second,
@@ -54,6 +55,7 @@ func NewServer(host string, port int, handler *Handler) *Server {
 		handler: handler,
 		host:    host,
 		port:    port,
+		authKey: authKey,
 	}
 
 	s.setupRoutes()
@@ -67,6 +69,17 @@ func (s *Server) setupRoutes() {
 			"status": "ok",
 			"time":   time.Now().Unix(),
 		})
+	})
+
+	// Authentication middleware
+	s.app.Use("/signal", func(c *fiber.Ctx) error {
+		if s.authKey != "" {
+			key := c.Get("X-Signal-Auth")
+			if key != s.authKey {
+				return c.Status(401).JSON(fiber.Map{"error": "unauthorized"})
+			}
+		}
+		return c.Next()
 	})
 
 	// Signal endpoint
