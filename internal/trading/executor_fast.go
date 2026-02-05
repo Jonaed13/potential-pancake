@@ -825,6 +825,16 @@ func (e *ExecutorFast) monitorPositions(ctx context.Context) {
 
 	cfg := e.cfg.GetTrading()
 
+	// ⚡ Bolt Optimization: Batch fetch all token accounts to reduce RPC calls (N+1 fix)
+	var accountBalances map[string]uint64
+	if !e.simMode && !e.cfg.Get().Trading.SimulationMode {
+		var err error
+		accountBalances, err = e.rpc.GetAllTokenAccounts(ctx, e.wallet.Address())
+		if err != nil {
+			log.Warn().Err(err).Msg("failed to batch fetch token accounts, falling back to individual checks")
+		}
+	}
+
 	// ⚡ Bolt Optimization: Parallelize position monitoring
 	// Use a semaphore to limit concurrency and avoid API rate limits
 	const maxConcurrentChecks = 5
@@ -859,7 +869,15 @@ func (e *ExecutorFast) monitorPositions(ctx context.Context) {
 			}
 
 			// Get current token balance
-			balance, err := e.getTokenBalance(ctx, pos.Mint)
+			var balance uint64
+			var err error
+
+			// ⚡ Bolt: Use batched balance if available
+			if bal, ok := accountBalances[pos.Mint]; ok {
+				balance = bal
+			} else {
+				balance, err = e.getTokenBalance(ctx, pos.Mint)
+			}
 
 			// FIX: Handle 0 balance - mark position as lost/failed
 			if err != nil {
