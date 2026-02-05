@@ -48,6 +48,7 @@ API_HASH = os.getenv("TG_API_HASH")
 PHONE = os.getenv("TG_PHONE")
 CHANNEL_ID = os.getenv("TG_CHANNEL_ID")
 GO_BOT_ENDPOINT = os.getenv("GO_BOT_ENDPOINT", "http://localhost:8080/signal")
+SIGNAL_AUTH_KEY = os.getenv("SIGNAL_AUTH_KEY", "")
 
 # Session file location
 SESSION_FILE = "telegram_session"
@@ -120,7 +121,11 @@ async def send_to_bot(session: aiohttp.ClientSession, text: str, msg_id: int) ->
             "msg_id": msg_id,
             "timestamp": int(time.time())
         }
-        async with session.post(GO_BOT_ENDPOINT, json=payload, timeout=aiohttp.ClientTimeout(total=5)) as resp:
+        headers = {}
+        if SIGNAL_AUTH_KEY:
+            headers["X-Signal-Auth"] = SIGNAL_AUTH_KEY
+
+        async with session.post(GO_BOT_ENDPOINT, json=payload, headers=headers, timeout=aiohttp.ClientTimeout(total=5)) as resp:
             if resp.status == 200:
                 # Only show first 80 chars
                 preview = text.replace('\n', ' ')[:80]
