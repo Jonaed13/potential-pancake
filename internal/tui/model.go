@@ -1711,10 +1711,25 @@ func (m Model) renderNeonFooter(w int) string {
 		m.Positions.TotalPnLPercent,
 	)
 	
+	// Neon Styles
+	keyStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("#00ffff")).Bold(true) // Cyan
+	descStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("#ff00ff"))           // Pink
+
+	renderKey := func(k, d string) string {
+		return keyStyle.Render("["+k+"]") + descStyle.Render(d)
+	}
+
 	// Controls
-	controls := "[TAB/←→]Focus [↑↓]Scroll [Q]uit "
-	
+	controls := renderKey("C", "fg") + " " +
+		renderKey("P", "ause") + " " +
+		renderKey("S", "ell") + " " +
+		renderKey("T", "heme") + " " +
+		renderKey("TAB", "Focus") + " " +
+		renderKey("↑↓", "Scroll") + " " +
+		renderKey("Q", "uit")
+
 	// Spacer
+	// We use lipgloss.Width() to ignore ANSI codes for calculation
 	spaceAvailable := w - lipgloss.Width(status) - lipgloss.Width(controls)
 	if spaceAvailable < 0 { spaceAvailable = 0 }
 	spacer := strings.Repeat(" ", spaceAvailable)
@@ -1722,7 +1737,7 @@ func (m Model) renderNeonFooter(w int) string {
 	bar := lipgloss.JoinHorizontal(lipgloss.Bottom,
 		lipgloss.NewStyle().Foreground(lipgloss.Color("#00ffff")).Render(status),
 		spacer,
-		lipgloss.NewStyle().Foreground(lipgloss.Color("#ff00ff")).Render(controls),
+		controls,
 	)
 	
 	return lipgloss.NewStyle().
