@@ -7,11 +7,15 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
 	"github.com/rs/zerolog/log"
 )
+
+// TokenProgramID is the standard SPL Token Program ID
+const TokenProgramID = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
 
 // RPCClient handles Solana RPC calls
 type RPCClient struct {
@@ -168,8 +172,7 @@ func (c *RPCClient) GetTokenAccountBalance(ctx context.Context, tokenAccount str
 		return 0, 0, err
 	}
 
-	var amount uint64
-	fmt.Sscanf(result.Value.Amount, "%d", &amount)
+	amount, _ := strconv.ParseUint(result.Value.Amount, 10, 64)
 	return amount, result.Value.Decimals, nil
 }
 
@@ -389,6 +392,54 @@ type TokenAccountInfo struct {
 	Decimals uint8
 }
 
+// GetAllTokenAccounts fetches all standard SPL token accounts for an owner
+// Returns a map of mint -> total balance
+func (c *RPCClient) GetAllTokenAccounts(ctx context.Context, owner string) (map[string]uint64, error) {
+	req := RPCRequest{
+		JSONRPC: "2.0",
+		ID:      1,
+		Method:  "getTokenAccountsByOwner",
+		Params: []interface{}{
+			owner,
+			map[string]string{"programId": TokenProgramID},
+			map[string]string{
+				"encoding": "jsonParsed",
+			},
+		},
+	}
+
+	var result struct {
+		Value []struct {
+			Account struct {
+				Data struct {
+					Parsed struct {
+						Info struct {
+							Mint        string `json:"mint"`
+							TokenAmount struct {
+								Amount   string `json:"amount"`
+								Decimals uint8  `json:"decimals"`
+							} `json:"tokenAmount"`
+						} `json:"info"`
+					} `json:"parsed"`
+				} `json:"data"`
+			} `json:"account"`
+		} `json:"value"`
+	}
+
+	if err := c.call(ctx, req, &result); err != nil {
+		return nil, err
+	}
+
+	balances := make(map[string]uint64)
+	for _, v := range result.Value {
+		amount, _ := strconv.ParseUint(v.Account.Data.Parsed.Info.TokenAmount.Amount, 10, 64)
+		mint := v.Account.Data.Parsed.Info.Mint
+		balances[mint] += amount
+	}
+
+	return balances, nil
+}
+
 // GetTokenAccountsByOwner fetches all token accounts for an owner and mint
 func (c *RPCClient) GetTokenAccountsByOwner(ctx context.Context, owner, mint string) ([]TokenAccountInfo, error) {
 	req := RPCRequest{
@@ -429,8 +480,7 @@ func (c *RPCClient) GetTokenAccountsByOwner(ctx context.Context, owner, mint str
 
 	accounts := make([]TokenAccountInfo, 0, len(result.Value))
 	for _, v := range result.Value {
-		var amount uint64
-		fmt.Sscanf(v.Account.Data.Parsed.Info.TokenAmount.Amount, "%d", &amount)
+		amount, _ := strconv.ParseUint(v.Account.Data.Parsed.Info.TokenAmount.Amount, 10, 64)
 		accounts = append(accounts, TokenAccountInfo{
 			Address:  v.Pubkey,
 			Mint:     v.Account.Data.Parsed.Info.Mint,
