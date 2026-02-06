@@ -4,3 +4,7 @@
 1. Visible key hints (e.g., "[←/→] Adjust").
 2. Explicit visual states for toggles (Color-coded ON/OFF).
 3. "Invisible" safety rails (clamping values) to prevent invalid configurations.
+
+## 2024-05-22 - [Contextual Help in TUI Config]
+**Learning:** Users struggling with "magic numbers" (like thresholds or multipliers) in text-based config screens benefit significantly from immediate, contextual explanations displayed alongside the active selection. This pattern reduces the cognitive load of remembering what each setting does.
+**Action:** Implement a `Descriptions` slice parallel to `Fields` in config modals and render the description of the `Selected` item prominently (e.g., in italics below the options).
