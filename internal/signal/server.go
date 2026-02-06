@@ -1,6 +1,7 @@
 package signal
 
 import (
+	"crypto/subtle"
 	"fmt"
 	"time"
 
@@ -39,10 +40,11 @@ type Server struct {
 	handler *Handler
 	host    string
 	port    int
+	authKey string
 }
 
 // NewServer creates a new signal server
-func NewServer(host string, port int, handler *Handler) *Server {
+func NewServer(host string, port int, handler *Handler, authKey string) *Server {
 	app := fiber.New(fiber.Config{
 		DisableStartupMessage: true,
 		ReadTimeout:           5 * time.Second,
@@ -54,6 +56,7 @@ func NewServer(host string, port int, handler *Handler) *Server {
 		handler: handler,
 		host:    host,
 		port:    port,
+		authKey: authKey,
 	}
 
 	s.setupRoutes()
@@ -69,8 +72,18 @@ func (s *Server) setupRoutes() {
 		})
 	})
 
-	// Signal endpoint
-	s.app.Post("/signal", s.handleSignal)
+	// Auth Middleware
+	auth := func(c *fiber.Ctx) error {
+		key := c.Get("X-Signal-Auth")
+		if subtle.ConstantTimeCompare([]byte(key), []byte(s.authKey)) != 1 {
+			log.Warn().Str("ip", c.IP()).Msg("unauthorized signal attempt")
+			return c.Status(401).JSON(fiber.Map{"error": "unauthorized"})
+		}
+		return c.Next()
+	}
+
+	// Signal endpoint (Protected)
+	s.app.Post("/signal", auth, s.handleSignal)
 }
 
 func (s *Server) handleSignal(c *fiber.Ctx) error {

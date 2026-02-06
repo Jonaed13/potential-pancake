@@ -3,6 +3,8 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"os/signal"
@@ -301,7 +303,25 @@ func initComponents() (
 
 	// Create HTTP server
 	telegramCfg := cfg.Get().Telegram
-	server := signalPkg.NewServer(telegramCfg.ListenHost, telegramCfg.ListenPort, handler)
+
+	// AUTH SECURITY: Get or generate auth key
+	authKey := cfg.GetSignalAuthKey()
+	if authKey == "" {
+		// Generate secure random key if not provided
+		bytes := make([]byte, 16)
+		if _, err := rand.Read(bytes); err != nil {
+			log.Fatal().Err(err).Msg("failed to generate auth key")
+		}
+		authKey = hex.EncodeToString(bytes)
+		log.Warn().
+			Str("key", authKey).
+			Msg("⚠️ NO AUTH KEY CONFIGURED! Using generated key. Add SIGNAL_AUTH_KEY to environment.")
+
+		// Also print to stdout for visibility in logs
+		fmt.Printf("\n\033[1;33m[SECURITY] Generated Signal Auth Key: %s\033[0m\n\n", authKey)
+	}
+
+	server := signalPkg.NewServer(telegramCfg.ListenHost, telegramCfg.ListenPort, handler, authKey)
 
 	// Initialize blockchain components (only if wallet key is set)
 	var wallet *blockchain.Wallet

@@ -65,8 +65,9 @@ type JupiterConfig struct {
 }
 
 type TelegramConfig struct {
-	ListenPort int    `mapstructure:"listen_port"`
-	ListenHost string `mapstructure:"listen_host"`
+	ListenPort       int    `mapstructure:"listen_port"`
+	ListenHost       string `mapstructure:"listen_host"`
+	SignalAuthKeyEnv string `mapstructure:"signal_auth_key_env"`
 }
 
 type BlockchainConfig struct {
@@ -119,6 +120,7 @@ func NewManager(configPath string) (*Manager, error) {
 	v.SetDefault("tui.refresh_rate_ms", 100)
 	v.SetDefault("tui.log_lines", 100)
 	v.SetDefault("wallet.private_key_env", "WALLET_PRIVATE_KEY")
+	v.SetDefault("telegram.signal_auth_key_env", "SIGNAL_AUTH_KEY")
 
 	if err := v.ReadInConfig(); err != nil {
 		return nil, err
@@ -225,6 +227,13 @@ func (m *Manager) GetShyftAPIKey() string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return os.Getenv(m.config.RPC.ShyftAPIKeyEnv)
+}
+
+// GetSignalAuthKey loads Signal Auth Key from environment
+func (m *Manager) GetSignalAuthKey() string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return os.Getenv(m.config.Telegram.SignalAuthKeyEnv)
 }
 
 // GetBlockhashRefresh returns blockhash refresh interval as duration
