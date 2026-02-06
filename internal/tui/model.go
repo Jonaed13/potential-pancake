@@ -1260,10 +1260,23 @@ func (pp PositionsPane) Render(w, h int) string {
 type ConfigModal struct {
 	Cfg *config.Manager
 	Fields []string
+	Descriptions []string
 	Selected int
 }
 func NewConfigModal(cfg *config.Manager) ConfigModal {
-	return ConfigModal{Cfg: cfg, Fields: []string{"MinEntry", "TakeProfit", "MaxAlloc", "MaxPos", "PrioFee", "AutoTrade"}, Selected: 0}
+	return ConfigModal{
+		Cfg: cfg,
+		Fields: []string{"MinEntry", "TakeProfit", "MaxAlloc", "MaxPos", "PrioFee", "AutoTrade"},
+		Descriptions: []string{
+			"Minimum signal score required to enter a trade (0-100)",
+			"Multiplier for taking profit (e.g., 2.0x = +100%)",
+			"Maximum portfolio percentage allocated to one trade",
+			"Maximum number of concurrent open positions",
+			"Additional fee paid to prioritize transactions (SOL)",
+			"Master switch to enable/disable automated trading",
+		},
+		Selected: 0,
+	}
 }
 func (cm ConfigModal) Update(msg tea.KeyMsg, m *Model) (tea.Model, tea.Cmd) {
 	switch {
@@ -1306,6 +1319,13 @@ func (cm ConfigModal) Render(w, h int) string {
 		if i == cm.Selected { cursor = "> " }
 		s += cursor + r + "\n"
 	}
+
+	// Add description helper
+	if cm.Selected < len(cm.Descriptions) {
+		desc := cm.Descriptions[cm.Selected]
+		s += "\n" + lipgloss.NewStyle().Foreground(ColorText).Italic(true).Render(desc) + "\n"
+	}
+
 	s += "\n[Ent] Save  [Esc] Cancel  [←/→] Adjust"
 	return StyleModal.Render(s)
 }
